@@ -17,4 +17,14 @@ docker run --rm -v "$PWD":/app ghcr.io/zystem/nim:2.2.12-alpine nim c -r --passL
   not published yet. `workflow_dispatch` builds one version by hand. Every build is smoke-tested after the push: the version, a static program, SSL, `nimble`.
 - Actions are pinned by the hash of a commit.
 
+## Mirror of the upstream Debian images
+
+`mirror.txt` lists `<tag> <digest>` of upstream `nimlang/nim` images. The `mirror` workflow copies each one, registry to registry (`crane copy`), to `ghcr.io/zystem/nim-upstream:<tag>`, reads the digest back and fails when it differs, so the copy is the same manifest, byte for byte, and a pin by digest works against either registry. A daily run puts a tag back that was removed or changed; when the upstream tag has moved to another digest, the log says so and the listed one is kept. `tools/mirror.py` does the work (tests: `python3 -m pytest tests`); its results go to a JUnit XML file kept as a build artifact.
+
+```
+COPY --from=ghcr.io/zystem/nim-upstream:2.4.0@sha256:<digest of the line in mirror.txt> /opt/nim /opt/nim
+```
+
+Not run yet in GitHub Actions (first run after the merge). After it, make the package `nim-upstream` public once in the package settings.
+
 Licence: MIT (the recipe; Nim has its own).
