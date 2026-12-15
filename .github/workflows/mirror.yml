@@ -1,0 +1,40 @@
+name: mirror
+# Copies the upstream nimlang/nim images listed in mirror.txt to ghcr.io/<owner>/nim-upstream, registry to registry,
+# so that the digest stays the same.
+on:
+  push:
+    branches: [main]
+    paths: [mirror.txt, tools/mirror.py, .github/workflows/mirror.yml]
+  schedule:
+    - cron: "29 5 * * *"            # puts back a tag that was removed or changed
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mirror
+  cancel-in-progress: false
+jobs:
+  mirror:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+        with:
+          version: v0.20.6
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - env:
+          OWNER: ${{ github.repository_owner }}
+        run: python3 -I tools/mirror.py --owner "$OWNER" --junit "$RUNNER_TEMP/mirror.xml"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mirror-junit
+          path: ${{ runner.temp }}/mirror.xml
+          if-no-files-found: warn
