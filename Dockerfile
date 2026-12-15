@@ -22,9 +22,10 @@ RUN test -n "${NIM_VERSION}" && test -n "${NIM_SHA256}" \
  && ./koch boot -d:release \
  && ./koch tools -d:release \
  && rm -rf csources_v2 c_code tests nimcache bin/nim_dbg /root/.cache/nim /root/.nimble/pkgs2 \
- && for b in nim nimble nimgrep nimpretty nimsuggest; do ln -sf /usr/local/src/nim/bin/$b /usr/local/bin/$b; done \
+ && ln -sf /usr/local/src/nim/bin/nim /usr/local/src/nim/bin/nimble /usr/local/src/nim/bin/nimgrep /usr/local/src/nim/bin/nimpretty /usr/local/src/nim/bin/nimsuggest /usr/local/bin/ \
  && apk del .nim-build \
- && nim --version | head -1 && nimble --version | head -1
+ && nim --version \
+ && nimble --version
 ENV PATH="/usr/local/bin:/root/.nimble/bin:${PATH}"
 WORKDIR /app
 CMD ["nim", "--version"]
