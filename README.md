@@ -25,6 +25,6 @@ docker run --rm -v "$PWD":/app ghcr.io/zystem/nim:2.2.12-alpine nim c -r --passL
 COPY --from=ghcr.io/zystem/nim-upstream:2.4.0@sha256:<digest of the line in mirror.txt> /opt/nim /opt/nim
 ```
 
-Not run yet in GitHub Actions (first run after the merge). After it, make the package `nim-upstream` public once in the package settings.
+Run on 2026-12-15 at 23:30 UTC (the first run, after the merge): `2.4.0` was copied and its digest read back equal to the listed one. The package `nim-upstream` can be pulled without a login (checked on 2026-12-16 with an empty Docker config), so it needs no change in the package settings.
 
 Licence: MIT (the recipe; Nim has its own).
