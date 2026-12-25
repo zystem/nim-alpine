@@ -100,3 +100,40 @@ def test_empty_list_is_refused(monkeypatch, tmp_path):
     lst = tmp_path / "mirror.txt"
     lst.write_text("# nothing\n")
     assert mirror.main(["--file", str(lst), "--owner", "x", "--crane", "crane"]) == 2
+
+
+def test_parse_file_watch_lines():
+    entries, globs = mirror.parse_file(f"watch 2.4.*\n2.4.0 {D1}\n")
+    assert entries == [("2.4.0", D1)] and globs == ["2.4.*"]
+    with pytest.raises(ValueError):
+        mirror.parse_file("watch\n")
+    with pytest.raises(ValueError):
+        mirror.parse_file("watch 2.4.* x\n")
+    with pytest.raises(ValueError):
+        mirror.parse_file("watch $(x)\n")
+
+
+def test_new_tags_only_versions_matching_and_unlisted():
+    up = ["2.4.0", "2.4.2", "2.4.4", "2.4.4-alpine", "2.2.8", "latest", "2.4.10", "2.4.2-slim"]
+    assert mirror.new_tags(up, ["2.4.*"], [("2.4.0", D1)]) == ["2.4.2", "2.4.4", "2.4.10"]
+    assert mirror.new_tags(up, [], []) == []
+
+
+def test_run_copies_new_versions_and_proposes_them(monkeypatch, tmp_path):
+    fake = Fake(upstream={"2.4.0": D1, "2.4.2": D2})
+    inner = fake.__call__
+
+    def with_ls(crane, args):
+        return (0, "2.4.0\n2.4.2\nlatest", "") if args[0] == "ls" else inner(crane, args)
+
+    monkeypatch.setattr(mirror, "run_crane", with_ls)
+    lst, new, xml = tmp_path / "m.txt", tmp_path / "new.txt", tmp_path / "o.xml"
+    lst.write_text(f"watch 2.4.*\n2.4.0 {D1}\n")
+    code = mirror.main(["--file", str(lst), "--owner", "o", "--junit", str(xml), "--propose", str(new), "--crane", "c"])
+    assert code == 0
+    assert new.read_text() == f"2.4.2 {D2}\n"
+    assert fake.tags["2.4.2"] == D2
+
+
+def test_add_lines_keeps_the_text():
+    assert mirror.add_lines("# c\nwatch 2.4.*", [("2.4.2", D2)]) == f"# c\nwatch 2.4.*\n2.4.2 {D2}\n"

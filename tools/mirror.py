@@ -6,6 +6,7 @@ After each copy the digest of the destination tag is read back and compared with
 Writes a JUnit XML file (one test case per listed tag); the exit code is 1 when any entry failed.
 """
 import argparse
+import fnmatch
 import re
 import shutil
 import subprocess
@@ -21,14 +22,25 @@ OWNER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}$")
 TIMEOUT = 900  # seconds for one crane call
 
 
-def parse_list(text):
-    """Return [(tag, digest)] from the text of mirror.txt; raise ValueError with the line number."""
-    out, seen = [], set()
+VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+WATCH_RE = re.compile(r"^[0-9A-Za-z.*?-]{1,64}$")
+
+
+def parse_file(text):
+    """Return ([(tag, digest)], [glob]) from the text of mirror.txt; raise ValueError with the line number.
+
+    A line "watch <glob>" (for example "watch 2.4.*") names the upstream versions x.y.z to add when they appear."""
+    out, seen, globs = [], set(), []
     for number, raw in enumerate(text.splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
         if not line:
             continue
         parts = line.split()
+        if parts[0] == "watch":
+            if len(parts) != 2 or not WATCH_RE.match(parts[1]):
+                raise ValueError(f"line {number}: want 'watch <glob>', got {raw!r}")
+            globs.append(parts[1])
+            continue
         if len(parts) != 2:
             raise ValueError(f"line {number}: want '<tag> <digest>', got {raw!r}")
         tag, digest = parts
@@ -40,7 +52,42 @@ def parse_list(text):
             raise ValueError(f"line {number}: tag {tag!r} is listed twice")
         seen.add(tag)
         out.append((tag, digest))
-    return out
+    return out, globs
+
+
+def parse_list(text):
+    """The listed [(tag, digest)] only (see parse_file)."""
+    return parse_file(text)[0]
+
+
+def new_tags(upstream_tags, globs, listed):
+    """Upstream tags x.y.z that match a watch glob and are not listed yet, newest last."""
+    have = {tag for tag, _ in listed}
+    found = {t for t in upstream_tags if VERSION_RE.match(t) and t not in have and any(fnmatch.fnmatchcase(t, g) for g in globs)}
+    return sorted(found, key=lambda t: tuple(int(x) for x in t.split(".")))
+
+
+def discover(crane, globs, listed):
+    """Look at the upstream tags once; return [(tag, digest)] of the new ones. A tag whose digest cannot be read is skipped."""
+    if not globs:
+        return []
+    code, out, err = run_crane(crane, ["ls", "--", SOURCE])
+    if code != 0:
+        raise RuntimeError(f"cannot list the tags of {SOURCE}: {err}")
+    found = []
+    for tag in new_tags(out.split(), globs, listed):
+        code, digest, err = run_crane(crane, ["digest", "--", f"{SOURCE}:{tag}"])
+        if code != 0 or not DIGEST_RE.match(digest):
+            print(f"[skip] {tag}: digest cannot be read: {err}", file=sys.stderr)
+            continue
+        found.append((tag, digest))
+    return found
+
+
+def add_lines(text, added):
+    """The text of mirror.txt with '<tag> <digest>' lines appended (the file keeps its comments and order)."""
+    body = text if text.endswith("\n") or not text else text + "\n"
+    return body + "".join(f"{tag} {digest}\n" for tag, digest in added)
 
 
 def run_crane(crane, args):
@@ -89,11 +136,51 @@ def write_junit(path, results):
     ET.ElementTree(suite).write(path, encoding="utf-8", xml_declaration=True)
 
 
+def cmd_pr(argv):
+    """tools/mirror.py pr --file mirror.txt --new FILE: put the lines of FILE into mirror.txt on a branch and open a pull request."""
+    ap = argparse.ArgumentParser(prog="mirror.py pr")
+    ap.add_argument("--file", default="mirror.txt", type=Path)
+    ap.add_argument("--new", type=Path, required=True)
+    args = ap.parse_args(argv)
+    added = parse_list(args.new.read_text(encoding="utf-8"))
+    if not added:
+        print("nothing new")
+        return 0
+    text = args.file.read_text(encoding="utf-8")
+    have = {t for t, _ in parse_list(text)}
+    added = [(t, d) for t, d in added if t not in have]
+    if not added:
+        print("nothing new")
+        return 0
+    tags = ", ".join(t for t, _ in added)
+    branch = "mirror/" + "-".join(t for t, _ in added)
+    args.file.write_text(add_lines(text, added), encoding="utf-8")
+    steps = [["git", "switch", "-c", branch], ["git", "add", "--", str(args.file)],
+             ["git", "-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+              "commit", "-s", "-m", f"mirror.txt: add {tags}"], ["git", "push", "origin", "--", branch],
+             ["gh", "pr", "create", "--head", branch, "--title", f"mirror: add {tags}",
+              "--body", "The mirror workflow found these upstream versions and copied them to nim-upstream; "
+                        "each line is the digest it read from nimlang/nim and read back from the copy.\n\n"
+                        + "\n".join(f"- {t} {d}" for t, d in added)]]
+    for cmd in steps:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT, check=False)
+        print(f"+ {' '.join(cmd[:3])} -> {done.returncode}")
+        if done.returncode != 0:
+            print(done.stderr, file=sys.stderr)
+            return 1
+    return 0
+
+
 def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv[:1] == ["pr"]:
+        return cmd_pr(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--file", default="mirror.txt", type=Path, help="the list of '<tag> <digest>' (default mirror.txt)")
     ap.add_argument("--owner", required=True, help="owner of the ghcr.io package (lower-cased)")
     ap.add_argument("--junit", type=Path, help="write the results as JUnit XML to this file")
+    ap.add_argument("--propose", type=Path, help="write the versions that were found and copied to this file as '<tag> <digest>' lines (not to mirror.txt)")
     ap.add_argument("--crane", default=None, help="path of crane (default: found in PATH)")
     args = ap.parse_args(argv)
 
@@ -105,7 +192,7 @@ def main(argv=None):
         print("crane is not installed (see https://github.com/google/go-containerregistry)", file=sys.stderr)
         return 2
     try:
-        entries = parse_list(args.file.read_text(encoding="utf-8"))
+        entries, globs = parse_file(args.file.read_text(encoding="utf-8"))
     except (OSError, ValueError) as err:
         print(f"{args.file}: {err}", file=sys.stderr)
         return 2
@@ -113,9 +200,16 @@ def main(argv=None):
         print(f"{args.file} lists nothing: refusing to report success", file=sys.stderr)
         return 2
 
+    try:
+        found = discover(crane, globs, entries)
+    except (RuntimeError, subprocess.TimeoutExpired) as err:
+        print(f"discover: {err}", file=sys.stderr)
+        return 1
+    for tag, digest in found:
+        print(f"[new] {tag}: upstream {digest}")
     dest_repo = f"ghcr.io/{args.owner.lower()}/{DEST_NAME}"
     results = []
-    for tag, digest in entries:
+    for tag, digest in [*entries, *found]:
         try:
             status, detail = mirror_one(crane, dest_repo, tag, digest)
         except subprocess.TimeoutExpired:
@@ -125,6 +219,9 @@ def main(argv=None):
         results.append((tag, status, detail, note))
     if args.junit:
         write_junit(args.junit, results)
+    if args.propose:
+        good = {r[0] for r in results if r[1] == "ok"}
+        args.propose.write_text("".join(f"{t} {d}\n" for t, d in found if t in good), encoding="utf-8")
     return 1 if any(r[1] == "fail" for r in results) else 0
 
 

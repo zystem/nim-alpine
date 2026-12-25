@@ -1,0 +1,101 @@
+name: packages
+# deb, rpm and AppImage of the Nim compiler and nimble (tools/pkg.py), as a GitHub release "nim-<version>".
+on:
+  push:
+    branches: [main]
+    paths: [packages.txt, tools/pkg.py, .github/workflows/packages.yml]
+  schedule:
+    - cron: "43 4 * * *"            # a new stable Nim version
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "build this version (x.y.z) even if it has a release"
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: packages
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      versions: ${{ steps.plan.outputs.versions }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: python3 -I tools/pkg.py plan
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.versions != '[]'
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(needs.plan.outputs.versions) }}
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: build the tree, the deb, the rpm and the AppImage
+        run: python3 -I tools/pkg.py build --version "${{ matrix.version }}" --arch "${{ matrix.arch }}" --work "$RUNNER_TEMP/work" --out "$RUNNER_TEMP/out"
+      - name: run nim from the packages
+        run: python3 -I tools/pkg.py check --version "${{ matrix.version }}" --work "$RUNNER_TEMP/check" --out "$RUNNER_TEMP/out" --junit "$RUNNER_TEMP/check.xml"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ matrix.version }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-junit-${{ matrix.version }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/check.xml
+          if-no-files-found: warn
+
+  release:
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write       # the release
+      id-token: write       # keyless signing of the attestations
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(needs.plan.outputs.versions) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-${{ matrix.version }}-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/dist
+      - run: python3 -I tools/pkg.py sums --out "$RUNNER_TEMP/dist"
+      - id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/dist/*
+      - name: the bundle goes next to the files
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: python3 -I tools/pkg.py bundle --bundle "$BUNDLE" --dir "$RUNNER_TEMP/dist" --version "${{ matrix.version }}"
+      - name: verify every file, then make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tools/pkg.py publish --version "${{ matrix.version }}" --dir "$RUNNER_TEMP/dist"

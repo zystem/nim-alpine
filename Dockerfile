@@ -3,9 +3,9 @@
 FROM alpine:3.22
 ARG NIM_VERSION
 ARG NIM_SHA256
-LABEL org.opencontainers.image.title="nim-alpine" \
+LABEL org.opencontainers.image.title="nim-pkg" \
       org.opencontainers.image.description="Nim ${NIM_VERSION} on Alpine, built from source" \
-      org.opencontainers.image.source="https://github.com/zystem/nim-alpine" \
+      org.opencontainers.image.source="https://github.com/zystem/nim-pkg" \
       org.opencontainers.image.licenses="MIT"
 ENV NIM_VERSION=${NIM_VERSION}
 RUN test -n "${NIM_VERSION}" && test -n "${NIM_SHA256}" \

@@ -20,7 +20,7 @@ VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 TIMEOUT = 600
-USER_AGENT = "nim-alpine-ci"
+USER_AGENT = "nim-pkg-ci"
 
 
 def need(name):
