@@ -28,7 +28,7 @@ USER_AGENT = "nim-pkg-ci"
 ARCHES = ("amd64", "arm64")
 TOOLS = ("nim", "nimble", "nimgrep", "nimpretty", "nimsuggest")
 PREFIX = "/opt/nim"                  # where the packages put the tree
-KEEP = ("bin", "config", "lib", "compiler", "LICENSE")  # of the built tree; nim finds lib/ and config/ from bin/
+KEEP = ("bin", "config", "lib", "compiler", "copying.txt")  # of the built tree; nim finds lib/ and config/ from bin/
 # Tools that run in the build, by version and SHA-256 (from the release pages of the projects).
 NFPM_VERSION = "2.49.2"
 NFPM = {

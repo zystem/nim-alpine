@@ -68,7 +68,7 @@ def fake_tree(root):
     for d in ("config", "lib", "compiler", "csources_v2"):
         (root / d).mkdir(exist_ok=True)
         (root / d / "f").write_text("x")
-    (root / "LICENSE").write_text("x")
+    (root / "copying.txt").write_text("x")
     (root / "bin" / "nim_dbg").write_text("x")
 
 
