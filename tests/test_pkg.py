@@ -151,3 +151,19 @@ def test_bundle_is_copied_next_to_the_files(tmp_path):
     assert (dist / "nim-2.4.2.intoto.jsonl").read_text() == "{}"
     with pytest.raises(SystemExit):
         pkg.cmd_bundle(type("A", (), {"bundle": tmp_path / "none", "dir": dist, "version": "2.4.2"})())
+
+
+def test_check_makes_the_folder_for_dpkg_deb(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "nim_2.4.2-1_amd64.deb").write_bytes(b"x")
+    seen = []
+
+    def fake_run(cmd, **kw):
+        seen.append(Path(cmd[-1]).is_dir())  # the folder must exist when dpkg-deb -x starts
+
+    monkeypatch.setattr(pkg, "run", fake_run)
+    monkeypatch.setattr(pkg, "check_one", lambda name, cmd, version: (name, True, ""))
+    args = type("A", (), {"version": "2.4.2", "out": out, "work": tmp_path / "w" / "check", "junit": None})()
+    pkg.cmd_check(args)
+    assert seen == [True]
