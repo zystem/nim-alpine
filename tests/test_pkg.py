@@ -163,6 +163,7 @@ def test_check_makes_the_folder_for_dpkg_deb(tmp_path, monkeypatch):
         seen.append(Path(cmd[-1]).is_dir())  # the folder must exist when dpkg-deb -x starts
 
     monkeypatch.setattr(pkg, "run", fake_run)
+    monkeypatch.setattr(pkg, "check_one", lambda name, cmd, version: (name, True, ""))
     args = type("A", (), {"version": "2.4.2", "out": out, "work": tmp_path / "w" / "check", "junit": None})()
     pkg.cmd_check(args)
     assert seen == [True]
