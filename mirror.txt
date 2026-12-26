@@ -5,3 +5,5 @@
 # To add one by hand, put its tag and the digest from `crane digest nimlang/nim:<tag>` here.
 2.4.0 sha256:90010b41fe07ef09c9f489062cf04e5b7cbbeeafb03d90058588deab46f2798c
 watch 2.4.*
+2.4.2 sha256:1ea3d38e4ac7d2ec0ea304c0f8ca923cdcbe3d94953dc93ccac5e3541e28ec73
+2.4.4 sha256:b1a122dab489df93c0d16aaf3875933f756f8241e3e4932296d7727b26b0a127
