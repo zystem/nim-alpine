@@ -27,6 +27,7 @@ TIMEOUT = 3600
 USER_AGENT = "nim-pkg-ci"
 ARCHES = ("amd64", "arm64")
 TOOLS = ("nim", "nimble", "nimgrep", "nimpretty", "nimsuggest")
+PKG_RELEASE = 2                      # the release number of the packages of one Nim version; raise it for a change of the packaging
 PREFIX = "/opt/nim"                  # where the packages put the tree
 KEEP = ("bin", "config", "lib", "compiler", "copying.txt")  # of the built tree; nim finds lib/ and config/ from bin/
 # Tools that run in the build, by version and SHA-256 (from the release pages of the projects).
@@ -101,9 +102,14 @@ def plan(requested, listed, stable, has_release):
     return sorted({v for v in [*listed, stable] if v and not has_release(v)}, key=version_key)
 
 
+def release_tag(version):
+    """The tag of the release of the packages: nim-<version>-r<release number> (nim-<version> alone was release 1)."""
+    return f"nim-{version}-r{PKG_RELEASE}"
+
+
 def release_exists(repo, version, token):
-    """True when the release nim-<version> exists. Only a 404 means no; any other failure stops the run."""
-    url = f"https://api.github.com/repos/{repo}/releases/tags/nim-{version}"
+    """True when the release of the packages of this version exists. Only a 404 means no; any other failure stops the run."""
+    url = f"https://api.github.com/repos/{repo}/releases/tags/{release_tag(version)}"
     try:
         fetch(url, {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
         return True
@@ -177,7 +183,7 @@ def nfpm_config(version, arch, tree):
         f"arch: {arch}",
         "platform: linux",
         f"version: {version}",
-        "release: 1",
+        f"release: {PKG_RELEASE}",
         "section: devel",
         "maintainer: zystem <noreply@users.noreply.github.com>",
         "description: |",
@@ -187,6 +193,12 @@ def nfpm_config(version, arch, tree):
         "license: MIT",
         "depends: [gcc]",
         "recommends: [git, ca-certificates]",
+        # nimgrep and std/re load libpcre (version 1) at run time
+        "overrides:",
+        "  deb:",
+        "    recommends: [git, ca-certificates, libpcre3]",
+        "  rpm:",
+        "    recommends: [git, ca-certificates, pcre]",
         "contents:",
         f"  - src: {tree}",
         f"    dst: {PREFIX}",
@@ -332,10 +344,10 @@ def cmd_sums(args):
 
 
 def cmd_bundle(args):
-    """Put the attestation bundle next to the files as nim-<version>.intoto.jsonl (where Scorecard looks for it)."""
+    """Put the attestation bundle next to the files as <release tag>.intoto.jsonl (where Scorecard looks for it)."""
     if not VERSION_RE.match(args.version) or not Path(args.bundle).is_file():
         raise SystemExit(f"bad version or no bundle: {args.version} {args.bundle}")
-    shutil.copy2(args.bundle, Path(args.dir) / f"nim-{args.version}.intoto.jsonl")
+    shutil.copy2(args.bundle, Path(args.dir) / f"{release_tag(args.version)}.intoto.jsonl")
     return 0
 
 
@@ -354,7 +366,7 @@ def cmd_publish(args):
     for f in files:
         if f.suffix != ".jsonl":  # the bundles are not attested themselves
             run(["gh", "attestation", "verify", f, "--repo", repo])
-    tag = f"nim-{args.version}"
+    tag = release_tag(args.version)
     notes = (f"Nim {args.version}: the compiler and nimble as deb, rpm and AppImage (amd64, arm64), built from the source archive "
              f"whose SHA-256 is the one nim-lang.org publishes. Verify a file: `gh attestation verify FILE --repo {repo}`.")
     run(["gh", "release", "create", tag, "--repo", repo, "--target", need("GITHUB_SHA"), "--title", f"Nim {args.version}",

@@ -1,5 +1,5 @@
 name: packages
-# deb, rpm and AppImage of the Nim compiler and nimble (tools/pkg.py), as a GitHub release "nim-<version>".
+# deb, rpm and AppImage of the Nim compiler and nimble (tools/pkg.py), as a GitHub release "nim-<version>-r<release number>" (PKG_RELEASE in tools/pkg.py).
 on:
   push:
     branches: [main]

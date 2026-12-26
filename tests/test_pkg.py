@@ -38,6 +38,9 @@ def test_nfpm_config_has_tree_and_links():
     for tool in pkg.TOOLS:
         assert f"src: /opt/nim/bin/{tool}\n    dst: /usr/bin/{tool}\n    type: symlink" in text
     assert "depends: [gcc]" in text
+    assert f"release: {pkg.PKG_RELEASE}" in text
+    assert "deb:\n    recommends: [git, ca-certificates, libpcre3]" in text
+    assert "rpm:\n    recommends: [git, ca-certificates, pcre]" in text
 
 
 def test_nfpm_config_refuses_bad_input():
@@ -148,7 +151,7 @@ def test_bundle_is_copied_next_to_the_files(tmp_path):
     dist = tmp_path / "dist"
     dist.mkdir()
     pkg.cmd_bundle(type("A", (), {"bundle": bundle, "dir": dist, "version": "2.4.2"})())
-    assert (dist / "nim-2.4.2.intoto.jsonl").read_text() == "{}"
+    assert (dist / f"nim-2.4.2-r{pkg.PKG_RELEASE}.intoto.jsonl").read_text() == "{}"
     with pytest.raises(SystemExit):
         pkg.cmd_bundle(type("A", (), {"bundle": tmp_path / "none", "dir": dist, "version": "2.4.2"})())
 
@@ -167,3 +170,7 @@ def test_check_makes_the_folder_for_dpkg_deb(tmp_path, monkeypatch):
     args = type("A", (), {"version": "2.4.2", "out": out, "work": tmp_path / "w" / "check", "junit": None})()
     pkg.cmd_check(args)
     assert seen == [True]
+
+
+def test_release_tag_has_the_release_number():
+    assert pkg.release_tag("2.4.2") == f"nim-2.4.2-r{pkg.PKG_RELEASE}"

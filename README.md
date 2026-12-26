@@ -23,13 +23,13 @@ docker run --rm -v "$PWD":/app ghcr.io/zystem/nim:2.2.12-alpine nim c -r --passL
 
 ## Packages: deb, rpm, AppImage
 
-For a host that is not a container. Each release `nim-<version>` holds the Nim compiler and `nimble` built from the source archive (checked against the digest that nim-lang.org publishes), for `amd64` and `arm64`: `nim_<version>-1_<arch>.deb`, `nim-<version>-1.<arch>.rpm`, `nim-<version>-<arch>.AppImage`, `SHA256SUMS` and `nim-<version>.intoto.jsonl` (build provenance, SLSA Build L2). `packages.txt` lists the versions to keep (2.4.2 is the one that nim-analyzer embeds); the stable version is built without being listed. `tools/pkg.py` does the work (tests: `python3 -m pytest tests`), `.github/workflows/packages.yml` runs it.
+For a host that is not a container. Each release `nim-<version>-r<N>` (`N` is the release number of the packaging, `PKG_RELEASE` in `tools/pkg.py`; `nim-2.4.2` and `nim-2.4.4` without a suffix are release 1) holds the Nim compiler and `nimble` built from the source archive (checked against the digest that nim-lang.org publishes), for `amd64` and `arm64`: `nim_<version>-<N>_<arch>.deb`, `nim-<version>-<N>.<arch>.rpm`, `nim-<version>-<arch>.AppImage`, `SHA256SUMS` and `nim-<version>-r<N>.intoto.jsonl` (build provenance, SLSA Build L2). `packages.txt` lists the versions to keep (2.4.2 is the one that nim-analyzer embeds); the stable version is built without being listed. `tools/pkg.py` does the work (tests: `python3 -m pytest tests`), `.github/workflows/packages.yml` runs it.
 
-- The packages install the tree in `/opt/nim` and link `nim`, `nimble`, `nimgrep`, `nimpretty`, `nimsuggest` in `/usr/bin`. They need a C compiler (`gcc`); `git` and `ca-certificates` are recommended. They are built on Ubuntu 24.04 (glibc 2.39): older systems may not run them.
+- The packages install the tree in `/opt/nim` and link `nim`, `nimble`, `nimgrep`, `nimpretty`, `nimsuggest` in `/usr/bin`. They need a C compiler (`gcc`); `git`, `ca-certificates` and the old PCRE library (`libpcre3` in deb, `pcre` in rpm) are recommended: `nimgrep` and `std/re` load it at run time and fail without it (release 1 does not recommend it). They are built on Ubuntu 24.04 (glibc 2.39): older systems may not run them.
 - The AppImage starts `nim`; call it through a link named `nimble` (and so on) to start that tool.
 - Verify a file: `gh attestation verify FILE --repo zystem/nim-pkg`.
 
-Status (2026-12-25): the code and its unit tests are written; the build itself, the packages and the workflow have **not run** (nim-lang.org answered 522 when this was written). The rpm is not run in CI, only its lead is checked.
+Status (2026-12-26): release 1 of 2.4.2 and 2.4.4 was built and published by the workflow. The deb of 2.4.2 (amd64) was checked on 2026-12-26: its checksum and attestation, `apt install` in a clean `ubuntu:24.04` container, `nim`, `nimble`, a compiled program, and `apt remove`. `nimgrep` did not start there (no libpcre): release 2 recommends it. **Not run**: the rpm on an rpm system, the AppImage by hand, the arm64 files, `nimsuggest`, `nimble install`. The rpm is not run in CI, only its lead is checked.
 
 ## Mirror of the upstream Debian images
 
