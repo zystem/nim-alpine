@@ -1,5 +1,7 @@
 # Upstream nimlang/nim images to keep in ghcr.io/<owner>/nim-upstream: "<tag> <digest>", one per line.
 # The digest is of the manifest (or index) that the tag had when it was looked at; the copy keeps it, so
 # `FROM ghcr.io/<owner>/nim-upstream:<tag>@<digest>` is the same bytes as `nimlang/nim:<tag>@<digest>`.
-# To add a version, put its tag and the digest from `crane digest nimlang/nim:<tag>` here.
+# "watch <glob>" adds the upstream versions x.y.z that match it (the workflow copies them and opens a pull request that adds their lines).
+# To add one by hand, put its tag and the digest from `crane digest nimlang/nim:<tag>` here.
 2.4.0 sha256:90010b41fe07ef09c9f489062cf04e5b7cbbeeafb03d90058588deab46f2798c
+watch 2.4.*

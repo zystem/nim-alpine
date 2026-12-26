@@ -1,4 +1,8 @@
-# nim-alpine
+# nim-pkg
+
+Nim toolchain builds: an Alpine image, a mirror of the upstream images, and deb, rpm and AppImage packages of the compiler.
+
+## Alpine image
 
 [Nim](https://nim-lang.org) on Alpine (musl), built from the source archive of a release, published as `ghcr.io/zystem/nim:<version>-alpine`.
 
@@ -17,13 +21,25 @@ docker run --rm -v "$PWD":/app ghcr.io/zystem/nim:2.2.12-alpine nim c -r --passL
   not published yet. `workflow_dispatch` builds one version by hand. Every build is smoke-tested after the push: the version, a static program, SSL, `nimble`.
 - Actions are pinned by the hash of a commit.
 
+## Packages: deb, rpm, AppImage
+
+For a host that is not a container. Each release `nim-<version>` holds the Nim compiler and `nimble` built from the source archive (checked against the digest that nim-lang.org publishes), for `amd64` and `arm64`: `nim_<version>-1_<arch>.deb`, `nim-<version>-1.<arch>.rpm`, `nim-<version>-<arch>.AppImage`, `SHA256SUMS` and `nim-<version>.intoto.jsonl` (build provenance, SLSA Build L2). `packages.txt` lists the versions to keep (2.4.2 is the one that nim-analyzer embeds); the stable version is built without being listed. `tools/pkg.py` does the work (tests: `python3 -m pytest tests`), `.github/workflows/packages.yml` runs it.
+
+- The packages install the tree in `/opt/nim` and link `nim`, `nimble`, `nimgrep`, `nimpretty`, `nimsuggest` in `/usr/bin`. They need a C compiler (`gcc`); `git` and `ca-certificates` are recommended. They are built on Ubuntu 24.04 (glibc 2.39): older systems may not run them.
+- The AppImage starts `nim`; call it through a link named `nimble` (and so on) to start that tool.
+- Verify a file: `gh attestation verify FILE --repo zystem/nim-pkg`.
+
+Status (2026-12-25): the code and its unit tests are written; the build itself, the packages and the workflow have **not run** (nim-lang.org answered 522 when this was written). The rpm is not run in CI, only its lead is checked.
+
 ## Mirror of the upstream Debian images
 
-`mirror.txt` lists `<tag> <digest>` of upstream `nimlang/nim` images. The `mirror` workflow copies each one, registry to registry (`crane copy`), to `ghcr.io/zystem/nim-upstream:<tag>`, reads the digest back and fails when it differs, so the copy is the same manifest, byte for byte, and a pin by digest works against either registry. A daily run puts a tag back that was removed or changed; when the upstream tag has moved to another digest, the log says so and the listed one is kept. `tools/mirror.py` does the work (tests: `python3 -m pytest tests`); its results go to a JUnit XML file kept as a build artifact.
+`mirror.txt` lists `<tag> <digest>` of upstream `nimlang/nim` images. The `mirror` workflow copies each one, registry to registry (`crane copy`), to `ghcr.io/zystem/nim-upstream:<tag>`, reads the digest back and fails when it differs, so the copy is the same manifest, byte for byte, and a pin by digest works against either registry. A line `watch 2.4.*` makes the daily run look at the tags of `nimlang/nim`: each new `x.y.z` that matches is copied, its digest is read back, and the workflow opens a pull request that adds its line to `mirror.txt` (a version that was listed is never changed by this). That needs the setting "Allow GitHub Actions to create and approve pull requests" of the repository (it is off now). A daily run puts a tag back that was removed or changed; when the upstream tag has moved to another digest, the log says so and the listed one is kept. `tools/mirror.py` does the work (tests: `python3 -m pytest tests`); its results go to a JUnit XML file kept as a build artifact.
 
 ```
 COPY --from=ghcr.io/zystem/nim-upstream:2.4.0@sha256:<digest of the line in mirror.txt> /opt/nim /opt/nim
 ```
+
+Status (2026-12-25): the discovery and the pull request are covered by unit tests with a fake `crane`; they have **not run** against the registry or on GitHub.
 
 Run on 2026-12-15 at 23:30 UTC (the first run, after the merge): `2.4.0` was copied and its digest read back equal to the listed one. The package `nim-upstream` can be pulled without a login (checked on 2026-12-16 with an empty Docker config), so it needs no change in the package settings.
 
