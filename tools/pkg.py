@@ -297,6 +297,7 @@ def cmd_check(args):
     results.append(("deb present", len(debs) == 1, str(debs)))
     if len(debs) == 1:
         root = work / "deb-root"
+        root.mkdir(parents=True, exist_ok=True)  # dpkg-deb -x does not create it
         run(["dpkg-deb", "-x", debs[0], root])
         results.append(check_one("deb: nim --version", [root / PREFIX.lstrip("/") / "bin" / "nim", "--version"], version))
         link = root / "usr" / "bin" / "nim"
