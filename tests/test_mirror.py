@@ -137,3 +137,40 @@ def test_run_copies_new_versions_and_proposes_them(monkeypatch, tmp_path):
 
 def test_add_lines_keeps_the_text():
     assert mirror.add_lines("# c\nwatch 2.4.*", [("2.4.2", D2)]) == f"# c\nwatch 2.4.*\n2.4.2 {D2}\n"
+
+
+class Done:
+    def __init__(self, code=0):
+        self.returncode, self.stdout, self.stderr = code, "", ""
+
+
+def pr_args(tmp_path):
+    lst, new = tmp_path / "m.txt", tmp_path / "new.txt"
+    lst.write_text(f"watch 2.4.*\n2.4.0 {D1}\n")
+    new.write_text(f"2.4.2 {D2}\n")
+    return lst, ["--file", str(lst), "--new", str(new)]
+
+
+def test_pr_is_not_made_twice(monkeypatch, tmp_path):
+    lst, args = pr_args(tmp_path)
+    calls = []
+    monkeypatch.setattr(mirror, "run_prog", lambda cmd: calls.append(cmd) or Done(0))  # the branch exists
+    assert mirror.cmd_pr(args) == 0
+    assert [c[1] for c in calls] == ["ls-remote"]
+    assert "2.4.2" not in lst.read_text()
+
+
+def test_pr_is_made_when_the_branch_is_missing(monkeypatch, tmp_path):
+    lst, args = pr_args(tmp_path)
+    calls = []
+    monkeypatch.setattr(mirror, "run_prog", lambda cmd: calls.append(cmd) or Done(2 if cmd[1] == "ls-remote" else 0))
+    assert mirror.cmd_pr(args) == 0
+    assert [c[1] for c in calls][:2] == ["ls-remote", "switch"] and calls[-1][:3] == ["gh", "pr", "create"]
+    assert f"2.4.2 {D2}" in lst.read_text()
+
+
+def test_pr_stops_when_ls_remote_fails(monkeypatch, tmp_path):
+    _, args = pr_args(tmp_path)
+    monkeypatch.setattr(mirror, "run_prog", lambda cmd: Done(128))
+    with pytest.raises(RuntimeError):
+        mirror.cmd_pr(args)

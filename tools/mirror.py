@@ -136,6 +136,18 @@ def write_junit(path, results):
     ET.ElementTree(suite).write(path, encoding="utf-8", xml_declaration=True)
 
 
+def run_prog(cmd):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT, check=False)
+
+
+def branch_on_remote(branch):
+    """True when origin has the branch (a pull request for these versions is still open). Only exit 2 means no; any other failure stops the run."""
+    done = run_prog(["git", "ls-remote", "--exit-code", "--heads", "origin", "--", branch])
+    if done.returncode in (0, 2):
+        return done.returncode == 0
+    raise RuntimeError(f"git ls-remote failed with {done.returncode}: {done.stderr.strip()}")
+
+
 def cmd_pr(argv):
     """tools/mirror.py pr --file mirror.txt --new FILE: put the lines of FILE into mirror.txt on a branch and open a pull request."""
     ap = argparse.ArgumentParser(prog="mirror.py pr")
@@ -154,6 +166,9 @@ def cmd_pr(argv):
         return 0
     tags = ", ".join(t for t, _ in added)
     branch = "mirror/" + "-".join(t for t, _ in added)
+    if branch_on_remote(branch):
+        print(f"already proposed: the branch {branch} exists (a pull request is open); not made again")
+        return 0
     args.file.write_text(add_lines(text, added), encoding="utf-8")
     steps = [["git", "switch", "-c", branch], ["git", "add", "--", str(args.file)],
              ["git", "-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
@@ -163,7 +178,7 @@ def cmd_pr(argv):
                         "each line is the digest it read from nimlang/nim and read back from the copy.\n\n"
                         + "\n".join(f"- {t} {d}" for t, d in added)]]
     for cmd in steps:
-        done = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT, check=False)
+        done = run_prog(cmd)
         print(f"+ {' '.join(cmd[:3])} -> {done.returncode}")
         if done.returncode != 0:
             print(done.stderr, file=sys.stderr)
